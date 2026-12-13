@@ -57,6 +57,10 @@
   .tot .k { font-size: .75rem; color: var(--muted); }
   .tot .v { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   ul.list { list-style: none; margin: 0; padding: 0; }
+  ul.list li.editing { background: var(--bg); outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+  .acts { display: flex; gap: 2px; }
+  #entryCard.editing { outline: 2px solid var(--accent); }
+  .cancel { display: block; width: 100%; margin-top: 8px; text-align: center; }
   ul.list li { display: grid; grid-template-columns: 5.6em 1fr auto auto; gap: 8px; align-items: center;
                padding: 10px 0; border-top: 1px solid var(--border); }
   .d { color: var(--muted); font-size: .85rem; }
@@ -96,7 +100,7 @@
 
   <!-- New entry -->
   <section class="card" id="entryCard" hidden>
-    <h2>New entry · புதிய பதிவு</h2>
+    <h2 id="formTitle">New entry · புதிய பதிவு</h2>
     <form id="entryForm" novalidate>
       <label for="date">Date · தேதி</label>
       <input id="date" type="date" required>
@@ -110,6 +114,7 @@
       <label for="amount">Amount (₹) · தொகை</label>
       <input id="amount" type="number" inputmode="decimal" min="0" step="0.01" required placeholder="0">
       <button class="primary" id="saveBtn" type="submit">Save · சேமி</button>
+      <button class="linkbtn cancel" id="cancelEdit" type="button" hidden>Cancel edit · ரத்து</button>
       <div class="status" id="status"></div>
     </form>
   </section>
@@ -218,6 +223,31 @@
   const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   const signed = (n) => (n < 0 ? "−" : "") + fmt(Math.abs(n));
   let NEW_ID = null;
+  let EDIT_ID = null;
+
+  function setType(t) {
+    TYPE = t;
+    document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.type === t)));
+  }
+  function startEdit(e) {
+    EDIT_ID = e.id;
+    $("date").value = e.date; setType(e.type === "in" ? "in" : "out");
+    $("details").value = e.details; $("amount").value = e.amount;
+    $("formTitle").textContent = "Edit entry · பதிவைத் திருத்து";
+    $("saveBtn").textContent = "Update · புதுப்பி";
+    $("cancelEdit").hidden = false; $("entryCard").classList.add("editing");
+    setStatus($("status"), "");
+    render();
+    $("entryCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("details").focus();
+  }
+  function stopEdit() {
+    EDIT_ID = null;
+    $("formTitle").textContent = "New entry · புதிய பதிவு";
+    $("saveBtn").textContent = "Save · சேமி";
+    $("cancelEdit").hidden = true; $("entryCard").classList.remove("editing");
+    $("details").value = ""; $("amount").value = ""; $("date").value = today(); setType("out");
+  }
 
   function fillMonths() {
     const sel = $("month"), cur = sel.value || "all";
@@ -243,11 +273,14 @@
     $("totNet").textContent = signed(tin - tout);
     $("countNote").textContent = `${rows.length} entr${rows.length === 1 ? "y" : "ies"}` + (m === "all" ? "" : ` this month · ${ENTRIES.length} in all`);
     $("list").innerHTML = rows.length ? rows.slice().reverse().map((e) => `
-      <li${e.id === NEW_ID ? ' class="new"' : ""}>
+      <li class="${e.id === NEW_ID ? "new" : ""}${e.id === EDIT_ID ? " editing" : ""}">
         <span class="d">${esc(e.date.slice(8, 10))} ${MONTHS[+e.date.slice(5, 7) - 1] || ""}</span>
         <span class="desc">${esc(e.details)}</span>
         <span class="amt ${e.type === "in" ? "in" : "out"}">${e.type === "in" ? "+" : "−"}${fmt(e.amount)}<span class="bal">Bal ${signed(bal[e.id])}</span></span>
-        <button class="del" type="button" data-id="${esc(e.id)}" aria-label="Delete">✕</button>
+        <span class="acts">
+          <button class="del edit" type="button" data-id="${esc(e.id)}" aria-label="Edit" title="Edit">✎</button>
+          <button class="del rm" type="button" data-id="${esc(e.id)}" aria-label="Delete" title="Delete">✕</button>
+        </span>
       </li>`).join("") : `<li class="empty" style="display:block">No entries yet.</li>`;
     NEW_ID = null;
   }
@@ -259,10 +292,8 @@
   }
 
   // type toggle
-  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
-    TYPE = b.dataset.type;
-    document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-  }));
+  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => setType(b.dataset.type)));
+  $("cancelEdit").addEventListener("click", () => { stopEdit(); render(); setStatus($("status"), ""); });
 
   // save entry
   $("entryForm").addEventListener("submit", async (ev) => {
@@ -271,6 +302,24 @@
     if (!date) return setStatus($("status"), "Please pick a date.", "err");
     if (!details) return setStatus($("status"), "Please enter the details.", "err");
     if (!(amount > 0)) return setStatus($("status"), "Please enter an amount above 0.", "err");
+    if (EDIT_ID) {
+      const id = EDIT_ID, amt = Math.round(amount * 100) / 100;
+      $("saveBtn").disabled = true; setStatus($("status"), "Updating…");
+      try {
+        let found = false;
+        ENTRIES = await update((list) => list.map((x) => {
+          if (x.id !== id) return x;
+          found = true;
+          return { ...x, date, type: TYPE, details, amount: amt, edited: new Date().toISOString() };
+        }), `Edit ${date}: ${details} ₹${amt}`);
+        if (!found) throw new Error("That entry was deleted on another device. Refresh and try again.");
+        NEW_ID = id; stopEdit();
+        if ($("month").value !== "all" && !date.startsWith($("month").value)) $("month").value = "all";
+        render(); setStatus($("status"), "Updated ✓", "ok");
+      } catch (e) { setStatus($("status"), e.message, "err"); }
+      finally { $("saveBtn").disabled = false; }
+      return;
+    }
     const entry = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date, type: TYPE,
                     details, amount: Math.round(amount * 100) / 100, added: new Date().toISOString() };
     $("saveBtn").disabled = true; setStatus($("status"), "Saving…");
@@ -289,6 +338,8 @@
   $("list").addEventListener("click", async (ev) => {
     const btn = ev.target.closest(".del"); if (!btn) return;
     const e = ENTRIES.find((x) => x.id === btn.dataset.id); if (!e) return;
+    if (btn.classList.contains("edit")) return startEdit(e);
+    if (EDIT_ID === e.id) stopEdit();
     if (!confirm(`Delete this entry?\n${e.date}  ${e.details}  ${fmt(e.amount)}`)) return;
     setStatus($("status"), "Deleting…");
     try {
