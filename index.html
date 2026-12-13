@@ -30,6 +30,11 @@
   }
   @keyframes flash { from { background: var(--in-bg); } to { background: transparent; } }
   ul.list li.new { animation: flash 2.5s ease-out; }
+  .amt.carry { color: var(--muted); }
+  .tag { font-size: .7rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+  .cashnow { display: flex; justify-content: space-between; gap: 8px; font-size: .9rem; color: var(--muted);
+             padding: 8px 10px; border-radius: 8px; background: var(--bg); margin-bottom: 4px; }
+  .cashnow b { color: var(--text); font-variant-numeric: tabular-nums; }
   .bal { display: block; font-size: .75rem; color: var(--muted); font-weight: 400; text-align: right; }
   h1 { font-size: 1.3rem; margin: 4px 0 2px; }
   .sub { color: var(--muted); font-size: .9rem; margin-bottom: 16px; }
@@ -130,6 +135,7 @@
       <div class="tot"><div class="k">Out · செலவு</div><div class="v" id="totOut">₹0</div></div>
       <div class="tot"><div class="k">Net</div><div class="v" id="totNet">₹0</div></div>
     </div>
+    <div class="cashnow"><span><span id="cashLabel">Cash in hand now</span> · கையிருப்பு</span><b id="cashNow">₹0</b></div>
     <div class="scroll"><ul class="list" id="list"></ul></div>
     <div class="row" style="margin-top:8px">
       <span class="hint" id="countNote"></span>
@@ -146,17 +152,17 @@
   const $ = (id) => document.getElementById(id);
 
   // ---------- settings ----------
-  function defaultRepo() {
-    const host = location.hostname;              // <owner>.github.io
-    const seg = location.pathname.split("/").filter(Boolean)[0];
-    if (host.endsWith(".github.io") && seg) return host.split(".")[0] + "/" + seg;
-    return "patchaik/viji_amma_cash_entries";
-  }
+  // Entries live in the private repo; this public repo holds only the page.
+  const DATA_REPO = "patchaik/viji_amma_cash_data";
+  const OLD_REPOS = ["patchaik/viji_amma_cash_entries"];
   function loadSettings() {
     let s = {};
     try { s = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { s = {}; }
-    return { token: s.token || "", repo: s.repo || defaultRepo(), path: s.path || "data/entries.json", branch: s.branch || "main" };
+    const repo = (!s.repo || OLD_REPOS.includes(s.repo)) ? DATA_REPO : s.repo;
+    return { token: s.token || "", repo, path: s.path || "data/entries.json", branch: s.branch || "main" };
   }
+  // Opening balance / Balance adjustment: cash carried over, not income or spending.
+  const isCarry = (e) => /^(opening balance|balance adjustment)/i.test(e.item || e.details || "");
   function storeSettings(s) {
     try { localStorage.setItem(KEY, JSON.stringify(s)); return true; } catch (e) { return false; }
   }
@@ -173,7 +179,7 @@
 
   async function readFile() {
     const r = await fetch(`${apiUrl()}?ref=${encodeURIComponent(S.branch)}&t=${Date.now()}`, { headers: headers(), cache: "no-store" });
-    if (r.status === 404) return { entries: [], sha: null };
+    if (r.status === 404) throw new Error(`Can't open the entries in ${S.repo}. Check that the access token includes this repository (Settings).`);
     if (r.status === 401) throw new Error("The access token was not accepted. Check it in Settings.");
     if (!r.ok) throw new Error(`Could not read entries (GitHub ${r.status}).`);
     const j = await r.json();
@@ -268,15 +274,18 @@
     const m = $("month").value;
     const rows = m === "all" ? ordered : ordered.filter((e) => (e.date || "").startsWith(m));
     let tin = 0, tout = 0;
-    rows.forEach((e) => { if (e.type === "in") tin += Number(e.amount) || 0; else tout += Number(e.amount) || 0; });
+    rows.forEach((e) => { if (isCarry(e)) return; if (e.type === "in") tin += Number(e.amount) || 0; else tout += Number(e.amount) || 0; });
     $("totIn").textContent = fmt(tin); $("totOut").textContent = fmt(tout);
     $("totNet").textContent = signed(tin - tout);
+    const last = rows.length ? bal[rows[rows.length - 1].id] : 0;
+    $("cashNow").textContent = signed(last);
+    $("cashLabel").textContent = m === "all" ? "Cash in hand now" : "Cash in hand at month end";
     $("countNote").textContent = `${rows.length} entr${rows.length === 1 ? "y" : "ies"}` + (m === "all" ? "" : ` this month · ${ENTRIES.length} in all`);
     $("list").innerHTML = rows.length ? rows.slice().reverse().map((e) => `
       <li class="${e.id === NEW_ID ? "new" : ""}${e.id === EDIT_ID ? " editing" : ""}">
         <span class="d">${esc(e.date.slice(8, 10))} ${MONTHS[+e.date.slice(5, 7) - 1] || ""}</span>
-        <span class="desc">${esc(e.details)}</span>
-        <span class="amt ${e.type === "in" ? "in" : "out"}">${e.type === "in" ? "+" : "−"}${fmt(e.amount)}<span class="bal">Bal ${signed(bal[e.id])}</span></span>
+        <span class="desc">${esc(e.details)}${isCarry(e) ? ' <span class="tag">carried over</span>' : ""}</span>
+        <span class="amt ${isCarry(e) ? "carry" : e.type === "in" ? "in" : "out"}">${e.type === "in" ? "+" : "−"}${fmt(e.amount)}<span class="bal">Bal ${signed(bal[e.id])}</span></span>
         <span class="acts">
           <button class="del edit" type="button" data-id="${esc(e.id)}" aria-label="Edit" title="Edit">✎</button>
           <button class="del rm" type="button" data-id="${esc(e.id)}" aria-label="Delete" title="Delete">✕</button>
