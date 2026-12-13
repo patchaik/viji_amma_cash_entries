@@ -20,7 +20,17 @@
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Tamil", sans-serif;
          background: var(--bg); color: var(--text); font-size: 16px; }
-  main { max-width: 560px; margin: 0 auto; padding: 16px; }
+  main { max-width: 1040px; margin: 0 auto; padding: 16px; }
+  .layout { display: grid; grid-template-columns: 1fr; gap: 0 16px; align-items: start; }
+  @media (min-width: 820px) {
+    .layout { grid-template-columns: minmax(300px, 400px) 1fr; }
+    #settings { grid-column: 1 / -1; max-width: 480px; }
+    #listCard { position: sticky; top: 16px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+    #listCard .scroll { overflow-y: auto; flex: 1; min-height: 0; }
+  }
+  @keyframes flash { from { background: var(--in-bg); } to { background: transparent; } }
+  ul.list li.new { animation: flash 2.5s ease-out; }
+  .bal { display: block; font-size: .75rem; color: var(--muted); font-weight: 400; text-align: right; }
   h1 { font-size: 1.3rem; margin: 4px 0 2px; }
   .sub { color: var(--muted); font-size: .9rem; margin-bottom: 16px; }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
@@ -47,7 +57,7 @@
   .tot .k { font-size: .75rem; color: var(--muted); }
   .tot .v { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   ul.list { list-style: none; margin: 0; padding: 0; }
-  ul.list li { display: grid; grid-template-columns: 4.2em 1fr auto auto; gap: 8px; align-items: center;
+  ul.list li { display: grid; grid-template-columns: 5.6em 1fr auto auto; gap: 8px; align-items: center;
                padding: 10px 0; border-top: 1px solid var(--border); }
   .d { color: var(--muted); font-size: .85rem; }
   .desc { overflow-wrap: anywhere; }
@@ -69,6 +79,7 @@
     <button class="linkbtn" id="openSettings" type="button">Settings</button>
   </div>
 
+  <div class="layout">
   <!-- Settings / sign-in -->
   <section class="card" id="settings" hidden>
     <h2>Connect to GitHub</h2>
@@ -103,23 +114,24 @@
     </form>
   </section>
 
-  <!-- Entries for a month -->
+  <!-- Running list of entries -->
   <section class="card" id="listCard" hidden>
     <div class="row">
       <h2 style="margin:0">Entries · பதிவுகள்</h2>
-      <input id="month" type="month" style="width:auto">
+      <select id="month" style="width:auto" aria-label="Month"></select>
     </div>
     <div class="totals">
       <div class="tot"><div class="k">In · வரவு</div><div class="v" id="totIn">₹0</div></div>
       <div class="tot"><div class="k">Out · செலவு</div><div class="v" id="totOut">₹0</div></div>
       <div class="tot"><div class="k">Net</div><div class="v" id="totNet">₹0</div></div>
     </div>
-    <ul class="list" id="list"></ul>
+    <div class="scroll"><ul class="list" id="list"></ul></div>
     <div class="row" style="margin-top:8px">
       <span class="hint" id="countNote"></span>
       <button class="linkbtn" id="refresh" type="button">Refresh</button>
     </div>
   </section>
+  </div>
 </main>
 
 <script>
@@ -203,21 +215,41 @@
     if (show) { $("token").value = S.token; $("repo").value = S.repo; $("path").value = S.path; }
   }
 
+  const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const signed = (n) => (n < 0 ? "−" : "") + fmt(Math.abs(n));
+  let NEW_ID = null;
+
+  function fillMonths() {
+    const sel = $("month"), cur = sel.value || "all";
+    const months = [...new Set(ENTRIES.map((e) => (e.date || "").slice(0, 7)).filter(Boolean))].sort().reverse();
+    sel.innerHTML = `<option value="all">All months</option>` + months.map((m) =>
+      `<option value="${m}">${MONTHS[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}</option>`).join("");
+    sel.value = months.includes(cur) ? cur : "all";
+  }
+
   function render() {
+    fillMonths();
+    // Running balance over every entry, oldest first (money in − money out).
+    const ordered = ENTRIES.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.added || "").localeCompare(b.added || "")));
+    let run = 0;
+    const bal = {};
+    ordered.forEach((e) => { run += (e.type === "in" ? 1 : -1) * (Number(e.amount) || 0); bal[e.id] = run; });
+
     const m = $("month").value;
-    const rows = ENTRIES.filter((e) => (e.date || "").startsWith(m));
+    const rows = m === "all" ? ordered : ordered.filter((e) => (e.date || "").startsWith(m));
     let tin = 0, tout = 0;
     rows.forEach((e) => { if (e.type === "in") tin += Number(e.amount) || 0; else tout += Number(e.amount) || 0; });
     $("totIn").textContent = fmt(tin); $("totOut").textContent = fmt(tout);
-    $("totNet").textContent = (tin - tout < 0 ? "−" : "") + fmt(Math.abs(tin - tout));
-    $("countNote").textContent = `${rows.length} entr${rows.length === 1 ? "y" : "ies"} this month · ${ENTRIES.length} in all`;
+    $("totNet").textContent = signed(tin - tout);
+    $("countNote").textContent = `${rows.length} entr${rows.length === 1 ? "y" : "ies"}` + (m === "all" ? "" : ` this month · ${ENTRIES.length} in all`);
     $("list").innerHTML = rows.length ? rows.slice().reverse().map((e) => `
-      <li>
-        <span class="d">${esc(e.date.slice(8, 10))}/${esc(e.date.slice(5, 7))}</span>
+      <li${e.id === NEW_ID ? ' class="new"' : ""}>
+        <span class="d">${esc(e.date.slice(8, 10))} ${MONTHS[+e.date.slice(5, 7) - 1] || ""}</span>
         <span class="desc">${esc(e.details)}</span>
-        <span class="amt ${e.type === "in" ? "in" : "out"}">${e.type === "in" ? "+" : "−"}${fmt(e.amount)}</span>
+        <span class="amt ${e.type === "in" ? "in" : "out"}">${e.type === "in" ? "+" : "−"}${fmt(e.amount)}<span class="bal">Bal ${signed(bal[e.id])}</span></span>
         <button class="del" type="button" data-id="${esc(e.id)}" aria-label="Delete">✕</button>
-      </li>`).join("") : `<li class="empty" style="display:block">No entries for this month.</li>`;
+      </li>`).join("") : `<li class="empty" style="display:block">No entries yet.</li>`;
+    NEW_ID = null;
   }
 
   async function load() {
@@ -246,7 +278,8 @@
       ENTRIES = await update((list) => { list.push(entry); return list; },
         `${TYPE === "in" ? "In" : "Out"} ${date}: ${details} ₹${entry.amount}`);
       $("details").value = ""; $("amount").value = "";
-      $("month").value = date.slice(0, 7);
+      NEW_ID = entry.id;
+      if ($("month").value !== "all" && !date.startsWith($("month").value)) $("month").value = "all";
       render(); setStatus($("status"), "Saved ✓", "ok");
     } catch (e) { setStatus($("status"), e.message, "err"); }
     finally { $("saveBtn").disabled = false; }
@@ -284,7 +317,6 @@
 
   // start
   $("date").value = today();
-  $("month").value = today().slice(0, 7);
   if (S.token) { showSettings(false); load(); } else showSettings(true);
 })();
 </script>
