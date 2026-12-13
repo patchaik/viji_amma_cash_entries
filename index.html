@@ -393,9 +393,33 @@
   $("search").addEventListener("input", render);
   $("refresh").addEventListener("click", load);
 
+  // One-tap setup: a link ending in #key=<token> saves the token in this
+  // browser, then removes it from the address bar. The part after # is never
+  // sent to any server (GitHub Pages included).
+  async function setupFromLink() {
+    const m = location.hash.match(/[#&]key=([^&]+)/);
+    if (!m) return false;
+    history.replaceState(null, "", location.pathname + location.search);
+    const token = decodeURIComponent(m[1]).trim();
+    const prev = S; S = { ...S, token };
+    try { await readFile(); }
+    catch (e) {
+      S = prev; showSettings(true);
+      setStatus($("settingsStatus"), "The setup link didn't work: " + e.message, "err");
+      return true;
+    }
+    if (!storeSettings(S)) setStatus($("status"), "Connected, but this browser won't remember it — use the link again next time.", "err");
+    showSettings(false); await load();
+    if (!$("status").classList.contains("err")) setStatus($("status"), "Set up ✓ — this phone will remember it.", "ok");
+    return true;
+  }
+
   // start
   $("date").value = today();
-  if (S.token) { showSettings(false); load(); } else showSettings(true);
+  setupFromLink().then((handled) => {
+    if (handled) return;
+    if (S.token) { showSettings(false); load(); } else showSettings(true);
+  });
 })();
 </script>
 </body>
