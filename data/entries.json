@@ -1,5 +1,13 @@
 [
   {
+    "id": "mxle9uk6bwcp",
+    "date": "2026-11-13",
+    "type": "in",
+    "details": "Vijay Rental",
+    "amount": 9500,
+    "added": "2026-12-13T05:19:51.030Z"
+  },
+  {
     "id": "mxle5edmojb9",
     "date": "2026-12-02",
     "type": "out",
