@@ -1,21 +1,17 @@
 # viji_amma_cash_entries
 
-`monthly_cash_entries.py` is a small local web page for entering India cash
-transactions (Viji's cash book) month by month, in an items × months grid.
+A simple page for entering India cash transactions (date, details, amount,
+money in or out). It runs on GitHub Pages:
+https://patchaik.github.io/viji_amma_cash_entries/
 
-## Requirements
-- Python 3
-- `pip install openpyxl`
-- `indian_accounts_dashboard.py` in the same folder (it supplies the plan
-  loading and the "Rebuild dashboard" button). It is not in this repo.
+Each save adds the entry to `data/entries.json` in this repository as a new
+commit, so every change has a history and can be undone.
 
-## Run
-```
-python3 monthly_cash_entries.py 2026
-```
-Opens http://127.0.0.1:8765/ in the browser. Options: `--port`, `--no-browser`.
-Stop with Ctrl+C.
+## First-time setup on a phone or laptop
+1. Open the page link above.
+2. Paste the access token you were given and tap **Save**. The browser
+   remembers it, so this is needed only once per device.
 
-It reads and writes `<year>/viji_cashbook_<year>.xlsx` and reads
-`india_plan.xlsx`. Those data files stay on your computer and are excluded
-by `.gitignore`.
+## Data format
+`data/entries.json` is a list of entries:
+`{"id", "date": "YYYY-MM-DD", "type": "in" | "out", "details", "amount", "added"}`

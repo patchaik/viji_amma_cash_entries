@@ -1,11 +1,3 @@
-# Keep financial data out of the repo
-*.xlsx
-*.xls
-*.csv
-*.pdf
-*.html
-*.json
-backups/
-__pycache__/
 .DS_Store
+__pycache__/
 ~$*
