@@ -69,7 +69,7 @@
   ul.list li { display: grid; grid-template-columns: 5.6em 1fr auto auto; gap: 8px; align-items: center;
                padding: 10px 0; border-top: 1px solid var(--border); }
   .d { color: var(--muted); font-size: .85rem; }
-  .desc { overflow-wrap: anywhere; }
+  .desc { overflow-wrap: break-word; min-width: 0; }
   .amt { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
   .amt.in { color: var(--in); } .amt.out { color: var(--out); }
   .del { background: none; border: 0; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: 4px 6px; }
@@ -130,6 +130,7 @@
       <h2 style="margin:0">Entries · பதிவுகள்</h2>
       <select id="month" style="width:auto" aria-label="Month"></select>
     </div>
+    <input id="search" type="search" placeholder="Search · தேடு  (e.g. EB, Silambarasi, 10000)" aria-label="Search entries" autocomplete="off" style="margin-top:12px">
     <div class="totals">
       <div class="tot"><div class="k">In · வரவு</div><div class="v" id="totIn">₹0</div></div>
       <div class="tot"><div class="k">Out · செலவு</div><div class="v" id="totOut">₹0</div></div>
@@ -272,15 +273,31 @@
     ordered.forEach((e) => { run += (e.type === "in" ? 1 : -1) * (Number(e.amount) || 0); bal[e.id] = run; });
 
     const m = $("month").value;
-    const rows = m === "all" ? ordered : ordered.filter((e) => (e.date || "").startsWith(m));
+    const words = $("search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hay = (e) => [e.details, e.item, e.date, e.amount, String(e.amount).replace(/\.0+$/, ""),
+                        e.type === "in" ? "money in வரவு" : "money out செலவு",
+                        MONTHS[+String(e.date).slice(5, 7) - 1]].join(" ").toLowerCase();
+    // Each search word must match the start of a word (so "eb" finds EB, not Feb).
+    const SPLIT = /[\s()\[\]–—\-,.:;'"/]+/;
+    const rows = ordered.filter((e) => {
+      if (m !== "all" && !(e.date || "").startsWith(m)) return false;
+      if (!words.length) return true;
+      const toks = hay(e).split(SPLIT).filter(Boolean);
+      return words.every((w) => toks.some((t) => t.startsWith(w)));
+    });
     let tin = 0, tout = 0;
     rows.forEach((e) => { if (isCarry(e)) return; if (e.type === "in") tin += Number(e.amount) || 0; else tout += Number(e.amount) || 0; });
     $("totIn").textContent = fmt(tin); $("totOut").textContent = fmt(tout);
     $("totNet").textContent = signed(tin - tout);
-    const last = rows.length ? bal[rows[rows.length - 1].id] : 0;
+    const searching = words.length > 0;
+    const monthRows = m === "all" ? ordered : ordered.filter((e) => (e.date || "").startsWith(m));
+    const last = monthRows.length ? bal[monthRows[monthRows.length - 1].id] : 0;
     $("cashNow").textContent = signed(last);
     $("cashLabel").textContent = m === "all" ? "Cash in hand now" : "Cash in hand at month end";
-    $("countNote").textContent = `${rows.length} entr${rows.length === 1 ? "y" : "ies"}` + (m === "all" ? "" : ` this month · ${ENTRIES.length} in all`);
+    const noun = (n) => `${n} entr${n === 1 ? "y" : "ies"}`;
+    $("countNote").textContent = searching
+      ? `${noun(rows.length)} match “${$("search").value.trim()}” · totals are for these`
+      : noun(rows.length) + (m === "all" ? "" : ` this month · ${ENTRIES.length} in all`);
     $("list").innerHTML = rows.length ? rows.slice().reverse().map((e) => `
       <li class="${e.id === NEW_ID ? "new" : ""}${e.id === EDIT_ID ? " editing" : ""}">
         <span class="d">${esc(e.date.slice(8, 10))} ${MONTHS[+e.date.slice(5, 7) - 1] || ""}</span>
@@ -290,7 +307,7 @@
           <button class="del edit" type="button" data-id="${esc(e.id)}" aria-label="Edit" title="Edit">✎</button>
           <button class="del rm" type="button" data-id="${esc(e.id)}" aria-label="Delete" title="Delete">✕</button>
         </span>
-      </li>`).join("") : `<li class="empty" style="display:block">No entries yet.</li>`;
+      </li>`).join("") : `<li class="empty" style="display:block">${searching ? "No entries match your search." : "No entries yet."}</li>`;
     NEW_ID = null;
   }
 
@@ -373,6 +390,7 @@
     showSettings(false); load();
   });
   $("month").addEventListener("change", render);
+  $("search").addEventListener("input", render);
   $("refresh").addEventListener("click", load);
 
   // start
